@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Administração - Restaurante</title>
+<style>
+:root{--bg:#f5f5f4;--card:#fff;--tx:#1c1917;--mut:#78716c;--bd:#e7e5e4;--pri:#16a34a;--red:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--tx:#f5f5f4;--mut:#a8a29e;--bd:#333;--pri:#22c55e;--red:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:12px;max-width:760px;margin:auto}
+h2{margin:8px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+input,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;margin-bottom:8px}
+button{padding:10px 14px;border:0;border-radius:8px;background:var(--pri);color:#fff;font-size:15px;cursor:pointer}
+button.s{background:var(--bd);color:var(--tx);padding:7px 10px;font-size:13px}
+button.d{background:var(--red);color:#fff;padding:7px 10px;font-size:13px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.mut{color:var(--mut);font-size:13px}
+.low{color:var(--red);font-weight:600}
+.off{opacity:.5}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#msg{color:var(--red);min-height:20px;font-size:14px}
+</style>
+</head>
+<body>
+
+<div id="login" class="card" style="margin-top:60px">
+  <h2>Entrar</h2>
+  <input id="em" type="email" placeholder="E-mail" autocomplete="username">
+  <input id="pw" type="password" placeholder="Senha" autocomplete="current-password">
+  <div id="msg"></div>
+  <button id="bl" style="width:100%">Entrar</button>
+</div>
+
+<div id="app" hidden>
+  <div class="row"><h2>Administração</h2><button class="s" id="sair">Sair</button></div>
+  <div class="tabs">
+    <button data-t="cardapio" class="on">Cardápio</button>
+    <button data-t="estoque">Estoque</button>
+  </div>
+
+  <div id="t-cardapio">
+    <div class="card">
+      <b>Novo produto</b>
+      <input id="pn" placeholder="Nome (ex: Pizza Calabresa)">
+      <div class="g">
+        <input id="pc" placeholder="Categoria (ex: Pizzas)" list="cats">
+        <input id="pp" type="number" step="0.01" inputmode="decimal" placeholder="Preço R$">
+      </div>
+      <datalist id="cats"></datalist>
+      <button id="addp" style="width:100%">Adicionar ao cardápio</button>
+    </div>
+    <div id="lista-p"></div>
+  </div>
+
+  <div id="t-estoque" hidden>
+    <div class="card">
+      <b>Novo item de estoque</b>
+      <input id="in" placeholder="Nome (ex: Queijo mussarela)">
+      <div class="g">
+        <input id="iq" type="number" step="0.001" inputmode="decimal" placeholder="Quantidade atual">
+        <select id="iu"><option>un</option><option>kg</option><option>g</option><option>l</option><option>ml</option></select>
+      </div>
+      <input id="im" type="number" step="0.001" inputmode="decimal" placeholder="Estoque mínimo (alerta)">
+      <button id="addi" style="width:100%">Adicionar ao estoque</button>
+    </div>
+    <div id="lista-i"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = "https://fduiveghmajfmridwlee.supabase.co";
+const SUPABASE_KEY = "sb_publishable_dIkeTORro9wCUmgJeGgURg_BBHCz2WY";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const num = n => Number(n).toLocaleString("pt-BR",{maximumFractionDigits:3});
+
+let produtos=[], ingredientes=[], receitas=[], aberta=null;
+
+async function entrar(){
+  $("msg").textContent="";
+  const {error}=await sb.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});
+  if(error){$("msg").textContent="E-mail ou senha incorretos.";return;}
+  iniciar();
+}
+async function iniciar(){
+  $("login").hidden=true; $("app").hidden=false;
+  await carregar();
+}
+async function carregar(){
+  const [p,i,r]=await Promise.all([
+    sb.from("produtos").select("*").order("categoria").order("nome"),
+    sb.from("ingredientes").select("*").order("nome"),
+    sb.from("receitas").select("*")
+  ]);
+  if(p.error||i.error||r.error){alert("Erro ao carregar dados.");return;}
+  produtos=p.data; ingredientes=i.data; receitas=r.data;
+  desenhar();
+}
+
+function desenhar(){
+  $("cats").innerHTML=[...new Set(produtos.map(p=>p.categoria))].map(c=>`<option value="${esc(c)}">`).join("");
+
+  let h="", cat="";
+  if(!produtos.length) h='<p class="mut">Nenhum produto ainda. Adicione o primeiro acima.</p>';
+  for(const p of produtos){
+    if(p.categoria!==cat){cat=p.categoria;h+=`<h3>${esc(cat)}</h3>`;}
+    const rs=receitas.filter(r=>r.produto_id===p.id);
+    h+=`<div class="card ${p.ativo?"":"off"}">
+      <div class="row"><div><b>${esc(p.nome)}</b><div class="mut">${money(p.preco)}${p.ativo?"":" · desativado"}</div></div>
+      <div class="btns" style="margin:0">
+        <button class="s" data-a="rec" data-id="${p.id}">Receita (${rs.length})</button>
+        <button class="s" data-a="ativo" data-id="${p.id}">${p.ativo?"Desativar":"Ativar"}</button>
+        <button class="s" data-a="editp" data-id="${p.id}">Editar</button>
+        <button class="d" data-a="delp" data-id="${p.id}">Excluir</button>
+      </div></div>`;
+    if(aberta===p.id){
+      h+=`<hr style="border:0;border-top:1px solid var(--bd);margin:10px 0"><div class="mut">O que este produto gasta do estoque por unidade vendida:</div>`;
+      h+=rs.map(r=>{const ing=ingredientes.find(x=>x.id===r.ingrediente_id);
+        return `<div class="row" style="margin-top:6px"><span>${esc(ing?.nome)} — ${num(r.quantidade)} ${esc(ing?.unidade)}</span>
+        <button class="d" data-a="delr" data-p="${p.id}" data-i="${r.ingrediente_id}">Remover</button></div>`}).join("")||'<div class="mut">Sem receita (não baixa estoque).</div>';
+      h+=`<div class="g" style="margin-top:8px">
+        <select id="ri">${ingredientes.map(i=>`<option value="${i.id}">${esc(i.nome)} (${esc(i.unidade)})</option>`).join("")}</select>
+        <input id="rq" type="number" step="0.001" inputmode="decimal" placeholder="Quantidade"></div>
+        <button data-a="addr" data-id="${p.id}" style="width:100%">Adicionar à receita</button>`;
+    }
+    h+=`</div>`;
+  }
+  $("lista-p").innerHTML=h;
+
+  $("lista-i").innerHTML=ingredientes.map(i=>{
+    const baixo=Number(i.quantidade)<=Number(i.minimo);
+    return `<div class="card"><div class="row"><div><b>${esc(i.nome)}</b>
+      <div class="${baixo?"low":"mut"}">${num(i.quantidade)} ${esc(i.unidade)} ${baixo?"⚠ estoque baixo":""} <span class="mut">(mín. ${num(i.minimo)})</span></div></div>
+      <div class="btns" style="margin:0">
+        <button class="s" data-a="mov" data-id="${i.id}">+ / − Ajustar</button>
+        <button class="s" data-a="editi" data-id="${i.id}">Editar</button>
+        <button class="d" data-a="deli" data-id="${i.id}">Excluir</button>
+      </div></div></div>`}).join("")||'<p class="mut">Nenhum item de estoque ainda.</p>';
+}
+
+async function acao(e){
+  const b=e.target.closest("button[data-a]"); if(!b) return;
+  const a=b.dataset.a, id=Number(b.dataset.id);
+  let r;
+  if(a==="rec"){aberta=aberta===id?null:id;desenhar();return;}
+  if(a==="ativo"){const p=produtos.find(x=>x.id===id);r=await sb.from("produtos").update({ativo:!p.ativo}).eq("id",id);}
+  if(a==="editp"){const p=produtos.find(x=>x.id===id);
+    const nome=prompt("Nome:",p.nome); if(nome===null) return;
+    const preco=prompt("Preço:",p.preco); if(preco===null) return;
+    r=await sb.from("produtos").update({nome:nome.trim()||p.nome,preco:parseFloat(String(preco).replace(",","."))||p.preco}).eq("id",id);}
+  if(a==="delp"){if(!confirm("Excluir este produto?")) return;
+    r=await sb.from("produtos").delete().eq("id",id);
+    if(r.error){alert("Este produto já tem pedidos. Use \"Desativar\" para tirá-lo do cardápio.");return;}}
+  if(a==="delr"){r=await sb.from("receitas").delete().eq("produto_id",Number(b.dataset.p)).eq("ingrediente_id",Number(b.dataset.i));}
+  if(a==="addr"){const q=parseFloat($("rq").value.replace(",","."));const ing=Number($("ri").value);
+    if(!q||q<=0||!ing){alert("Escolha o item e a quantidade.");return;}
+    r=await sb.from("receitas").upsert({produto_id:id,ingrediente_id:ing,quantidade:q});}
+  if(a==="mov"){const i=ingredientes.find(x=>x.id===id);
+    const v=prompt(`${i.nome}: quanto entrou (+) ou saiu (−)?\nEx: 10 ou -2`); if(v===null) return;
+    const n=parseFloat(String(v).replace(",",".")); if(isNaN(n)) return;
+    r=await sb.from("ingredientes").update({quantidade:Number(i.quantidade)+n}).eq("id",id);}
+  if(a==="editi"){const i=ingredientes.find(x=>x.id===id);
+    const nome=prompt("Nome:",i.nome); if(nome===null) return;
+    const min=prompt("Estoque mínimo:",i.minimo); if(min===null) return;
+    r=await sb.from("ingredientes").update({nome:nome.trim()||i.nome,minimo:parseFloat(String(min).replace(",","."))||0}).eq("id",id);}
+  if(a==="deli"){if(!confirm("Excluir este item do estoque?")) return;
+    r=await sb.from("ingredientes").delete().eq("id",id);}
+  if(r?.error){alert("Erro: "+r.error.message);return;}
+  carregar();
+}
+
+async function addProduto(){
+  const nome=$("pn").value.trim(), cat=$("pc").value.trim()||"Geral", preco=parseFloat($("pp").value.replace(",","."));
+  if(!nome||isNaN(preco)){alert("Preencha nome e preço.");return;}
+  const {error}=await sb.from("produtos").insert({nome,categoria:cat,preco});
+  if(error){alert("Erro: "+error.message);return;}
+  $("pn").value="";$("pp").value=""; carregar();
+}
+async function addIngrediente(){
+  const nome=$("in").value.trim(), q=parseFloat($("iq").value.replace(",","."))||0, m=parseFloat($("im").value.replace(",","."))||0;
+  if(!nome){alert("Digite o nome.");return;}
+  const {error}=await sb.from("ingredientes").insert({nome,quantidade:q,unidade:$("iu").value,minimo:m});
+  if(error){alert("Erro: "+error.message);return;}
+  $("in").value="";$("iq").value="";$("im").value=""; carregar();
+}
+
+$("bl").onclick=entrar;
+$("pw").addEventListener("keydown",e=>{if(e.key==="Enter")entrar();});
+$("sair").onclick=async()=>{await sb.auth.signOut();location.reload();};
+$("addp").onclick=addProduto;
+$("addi").onclick=addIngrediente;
+$("lista-p").addEventListener("click",acao);
+$("lista-i").addEventListener("click",acao);
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  $("t-cardapio").hidden=b.dataset.t!=="cardapio";
+  $("t-estoque").hidden=b.dataset.t!=="estoque";
+});
+sb.auth.getSession().then(({data})=>{if(data.session)iniciar();});
+</script>
+</body>
+</html>
