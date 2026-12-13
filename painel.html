@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel - Restaurante</title>
+<style>
+:root{--bg:#f5f5f4;--card:#fff;--tx:#1c1917;--mut:#78716c;--bd:#e7e5e4;--pri:#16a34a;--red:#dc2626;--amb:#d97706}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1f1f1f;--tx:#f5f5f4;--mut:#a8a29e;--bd:#333;--pri:#22c55e;--red:#f87171;--amb:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:14px;max-width:1100px;margin:auto}
+h2,h3{margin:8px 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+input[type=email],input[type=password]{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;margin-bottom:8px}
+button{padding:10px 14px;border:0;border-radius:8px;background:var(--pri);color:#fff;font-size:15px;cursor:pointer}
+button.s{background:var(--bd);color:var(--tx)}
+button.d{background:var(--red)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.mut{color:var(--mut);font-size:13px}
+.tabs{display:flex;gap:6px;margin:10px 0}
+.tabs button{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.ped{border-left:6px solid var(--red)}
+.ped.impresso{border-left-color:var(--amb)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.mesa{padding:18px 0;text-align:center;font-size:22px;font-weight:700;border-radius:12px;background:var(--card);border:2px solid var(--pri);color:var(--tx)}
+.mesa small{display:block;font-size:12px;font-weight:400;color:var(--mut)}
+.mesa.ocupada{border-color:var(--red)}.mesa.conta{border-color:var(--amb)}
+.it{display:flex;justify-content:space-between;padding:3px 0}
+#msg,#aviso{color:var(--red);font-size:14px}
+#print{display:none}
+@media print{
+  body>*:not(#print){display:none!important}
+  body{padding:0;background:#fff}
+  #print{display:block;font-family:monospace;font-size:14px;width:72mm;color:#000}
+  #print h3{margin:0 0 6px;font-size:20px}
+  #print .l{border-top:1px dashed #000;margin:6px 0}
+  #print .r{display:flex;justify-content:space-between}
+}
+</style>
+</head>
+<body>
+
+<div id="login" class="card" style="max-width:400px;margin:80px auto">
+  <h2>Painel - Entrar</h2>
+  <input id="em" type="email" placeholder="E-mail">
+  <input id="pw" type="password" placeholder="Senha">
+  <div id="msg"></div>
+  <button id="bl" style="width:100%">Entrar</button>
+</div>
+
+<div id="app" hidden>
+  <div class="row">
+    <h2>Painel do restaurante</h2>
+    <div class="row">
+      <label><input type="checkbox" id="auto" checked> Imprimir automático</label>
+      <a href="admin.html" target="_blank"><button class="s">Cardápio / Estoque</button></a>
+      <button class="s" id="sair">Sair</button>
+    </div>
+  </div>
+  <div id="aviso"></div>
+  <div class="tabs">
+    <button data-t="pedidos" class="on">Pedidos <span id="cnt"></span></button>
+    <button data-t="mesas">Mesas</button>
+  </div>
+  <div id="t-pedidos"><div class="grid" id="lp"></div></div>
+  <div id="t-mesas" hidden>
+    <div id="det"></div>
+    <div class="mesas" id="gm"></div>
+  </div>
+</div>
+
+<div id="print"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient("https://fduiveghmajfmridwlee.supabase.co","sb_publishable_dIkeTORro9wCUmgJeGgURg_BBHCz2WY");
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const hora=d=>new Date(d).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+
+let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null;
+const numMesa=id=>mesas.find(m=>m.id===id)?.numero??"?";
+
+function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();setTimeout(()=>o.stop(),250);}catch(e){}}
+
+async function entrar(){
+  $("msg").textContent="";
+  const {error}=await sb.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});
+  if(error){$("msg").textContent="E-mail ou senha incorretos.";return;}
+  iniciar();
+}
+async function iniciar(){
+  $("login").hidden=true;$("app").hidden=false;
+  await carregar();
+  const rec=()=>{clearTimeout(timer);timer=setTimeout(carregar,900);};
+  sb.channel("painel")
+    .on("postgres_changes",{event:"*",schema:"public",table:"itens_pedido"},()=>{beep();rec();})
+    .on("postgres_changes",{event:"*",schema:"public",table:"pedidos"},rec)
+    .on("postgres_changes",{event:"*",schema:"public",table:"mesas"},rec)
+    .subscribe();
+  setInterval(carregar,20000);
+}
+async function carregar(){
+  const [p,m]=await Promise.all([
+    sb.from("pedidos").select("*,itens_pedido(*,produtos(nome))").eq("fechado",false).neq("status","cancelado").order("criado_em"),
+    sb.from("mesas").select("*").order("numero")]);
+  if(p.error){$("aviso").textContent=p.error.message.includes("fechado")?"Falta rodar o SQL da coluna 'fechado' no Supabase (veja instruções).":"Erro: "+p.error.message;return;}
+  $("aviso").textContent="";
+  pedidos=p.data;mesas=m.data||[];
+  desenhar();
+  if($("auto").checked){
+    for(const x of pedidos) if(!x.impresso_em&&x.status==="novo"&&x.itens_pedido.length&&!fila.includes(x.id)) fila.push(x.id);
+    processar();
+  }
+}
+async function processar(){
+  if(imprimindo) return; imprimindo=true;
+  while(fila.length){
+    const id=fila.shift();
+    const {data}=await sb.from("pedidos").update({status:"impresso",impresso_em:new Date().toISOString()}).eq("id",id).is("impresso_em",null).select();
+    const p=pedidos.find(x=>x.id===id);
+    if(data&&data.length&&p) await imprimirPedido(p);
+  }
+  imprimindo=false;carregar();
+}
+
+function total(ps){return ps.reduce((a,p)=>a+p.itens_pedido.reduce((b,i)=>b+i.quantidade*Number(i.preco_unitario),0),0);}
+
+function desenhar(){
+  const abertos=pedidos.filter(p=>p.status==="novo"||p.status==="impresso");
+  $("cnt").textContent=abertos.length?`(${abertos.length})`:"";
+  $("lp").innerHTML=abertos.slice().reverse().map(p=>`
+    <div class="card ped ${p.status}">
+      <div class="row"><b style="font-size:20px">Mesa ${numMesa(p.mesa_id)}</b><span class="mut">${hora(p.criado_em)} · ${esc(p.garcom)}</span></div>
+      ${p.itens_pedido.map(i=>`<div class="it"><span><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</span></div>`).join("")}
+      <div class="btns">
+        <button class="s" data-a="imp" data-id="${p.id}">Imprimir</button>
+        <button data-a="ent" data-id="${p.id}">Entregue</button>
+        <button class="d" data-a="can" data-id="${p.id}">Cancelar</button>
+      </div></div>`).join("")||'<p class="mut">Nenhum pedido em aberto.</p>';
+
+  $("gm").innerHTML=mesas.map(m=>`<button class="mesa ${m.status}" data-m="${m.id}">${m.numero}<small>${m.status}</small></button>`).join("");
+  if(mesaSel) detalhe();
+}
+
+function detalhe(){
+  const m=mesas.find(x=>x.id===mesaSel);if(!m){$("det").innerHTML="";return;}
+  const ps=pedidos.filter(p=>p.mesa_id===m.id);
+  const itens=ps.flatMap(p=>p.itens_pedido);
+  $("det").innerHTML=`<div class="card"><div class="row"><h3>Mesa ${m.numero} · ${m.status}</h3><button class="s" data-a="x">Fechar ✕</button></div>
+    ${itens.map(i=>`<div class="it"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")||'<p class="mut">Sem consumo.</p>'}
+    <div class="it" style="border-top:1px solid var(--bd);margin-top:6px;padding-top:8px"><b>Total</b><b>${money(total(ps))}</b></div>
+    <div class="btns">
+      <button class="s" data-a="conta">Imprimir conta</button>
+      <button data-a="pago">Fechar mesa (pago)</button>
+      <button class="s" data-a="livre">Liberar sem cobrar</button>
+    </div></div>`;
+}
+
+function imprimir(html){return new Promise(r=>{$("print").innerHTML=html;setTimeout(()=>{window.print();r();},150);});}
+function imprimirPedido(p){
+  return imprimir(`<h3>MESA ${numMesa(p.mesa_id)}</h3><div>${hora(p.criado_em)} · ${esc(p.garcom)}</div><div class="l"></div>
+  ${p.itens_pedido.map(i=>`<div style="font-size:18px"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}</div>${i.observacao?`<div>&nbsp;&nbsp;>> ${esc(i.observacao)}</div>`:""}`).join("")}<div class="l"></div>`);
+}
+function imprimirConta(m){
+  const ps=pedidos.filter(p=>p.mesa_id===m.id),itens=ps.flatMap(p=>p.itens_pedido);
+  return imprimir(`<h3>CONTA - MESA ${m.numero}</h3><div>${new Date().toLocaleString("pt-BR")}</div><div class="l"></div>
+  ${itens.map(i=>`<div class="r"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}
+  <div class="l"></div><div class="r"><b>TOTAL</b><b>${money(total(ps))}</b></div>`);
+}
+
+async function acao(e){
+  const mb=e.target.closest("[data-m]");
+  if(mb){mesaSel=Number(mb.dataset.m);detalhe();return;}
+  const b=e.target.closest("[data-a]");if(!b)return;
+  const a=b.dataset.a,id=Number(b.dataset.id);let r;
+  if(a==="x"){mesaSel=null;$("det").innerHTML="";return;}
+  if(a==="imp"){const p=pedidos.find(x=>x.id===id);await imprimirPedido(p);r=await sb.from("pedidos").update({status:"impresso",impresso_em:new Date().toISOString()}).eq("id",id).eq("status","novo");}
+  if(a==="ent")r=await sb.from("pedidos").update({status:"entregue"}).eq("id",id);
+  if(a==="can"){if(!confirm("Cancelar este pedido? O estoque será devolvido."))return;r=await sb.from("pedidos").update({status:"cancelado"}).eq("id",id);}
+  if(a==="conta"){await imprimirConta(mesas.find(m=>m.id===mesaSel));return;}
+  if(a==="pago"||a==="livre"){
+    if(!confirm(a==="pago"?"Fechar a mesa como paga?":"Liberar a mesa sem cobrar?"))return;
+    r=await sb.from("pedidos").update({fechado:true}).eq("mesa_id",mesaSel).eq("fechado",false);
+    if(!r.error)r=await sb.from("mesas").update({status:"livre"}).eq("id",mesaSel);
+    mesaSel=null;$("det").innerHTML="";
+  }
+  if(r?.error){alert("Erro: "+r.error.message);return;}
+  carregar();
+}
+
+$("bl").onclick=entrar;
+$("pw").addEventListener("keydown",e=>{if(e.key==="Enter")entrar();});
+$("sair").onclick=async()=>{await sb.auth.signOut();location.reload();};
+$("lp").addEventListener("click",acao);
+$("gm").addEventListener("click",acao);
+$("det").addEventListener("click",acao);
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  $("t-pedidos").hidden=b.dataset.t!=="pedidos";$("t-mesas").hidden=b.dataset.t!=="mesas";
+});
+sb.auth.getSession().then(({data})=>{if(data.session)iniciar();});
+</script>
+</body>
+</html>
