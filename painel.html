@@ -30,6 +30,21 @@ button.d{background:var(--red)}
 .mesa.ocupada{border-color:var(--red)}.mesa.conta{border-color:var(--amb)}
 .it{display:flex;justify-content:space-between;padding:3px 0}
 #msg,#aviso{color:var(--red);font-size:14px}
+.f input,.f select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;margin-bottom:8px;font-family:inherit}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ent{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:12px;align-items:start}
+@media(max-width:800px){.ent{grid-template-columns:1fr}}
+.q{display:flex;align-items:center;gap:8px}.q button{width:34px;height:34px;padding:0;font-size:18px}.q b{min-width:20px;text-align:center}
+.ped.saiu{border-left-color:#2563eb}
+.ped.pronto{border-left-color:var(--pri)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
+.kpi b{display:block;font-size:24px}
+.bar{height:8px;background:var(--pri);border-radius:4px;margin-top:3px}
+.hor{display:flex;align-items:flex-end;gap:4px;height:170px}
+.hor div{flex:1;text-align:center;font-size:11px;display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.hor span{display:block;background:var(--pri);border-radius:3px 3px 0 0;min-height:2px}
+.coz{border-left:6px solid var(--pri)}.coz.m{border-left-color:var(--amb)}.coz.a{border-left-color:var(--red)}
+.coz .it{font-size:18px}
 #print{display:none}
 @media print{
   body>*:not(#print){display:none!important}
@@ -64,11 +79,46 @@ button.d{background:var(--red)}
   <div class="tabs">
     <button data-t="pedidos" class="on">Pedidos <span id="cnt"></span></button>
     <button data-t="mesas">Mesas</button>
+    <button data-t="entregas">Entregas <span id="cnte"></span></button>
+    <button data-t="cozinha">Cozinha <span id="cntc"></span></button>
+    <button data-t="vendas">Vendas</button>
   </div>
   <div id="t-pedidos"><div class="grid" id="lp"></div></div>
   <div id="t-mesas" hidden>
+    <div id="lm" class="card f" hidden>
+      <div class="row"><h3 id="lmt">Lançar pedido</h3><button class="s" type="button" id="lmx">Cancelar</button></div>
+      <input id="lms" placeholder="Buscar produto (ex: calabresa, coca)">
+      <div id="mprod" style="max-height:380px;overflow:auto;margin-bottom:10px"></div>
+      <button id="lmenv" style="width:100%">Enviar pedido</button>
+    </div>
     <div id="det"></div>
     <div class="mesas" id="gm"></div>
+  </div>
+  <div id="t-cozinha" hidden><div class="grid" id="lc"></div></div>
+  <div id="t-vendas" hidden>
+    <div class="kpis" id="kp"></div>
+    <div class="ent">
+      <div class="card"><h3>Mais vendidos hoje</h3><div id="top"></div></div>
+      <div class="card"><h3>Vendas por hora (R$)</h3><div id="hor" class="hor"></div></div>
+    </div>
+  </div>
+  <div id="t-entregas" hidden>
+    <div class="ent">
+      <div class="card f">
+        <h3>Nova entrega</h3>
+        <input id="ec" placeholder="Nome do cliente">
+        <input id="et" type="tel" placeholder="Telefone">
+        <input id="ee" placeholder="Endereço (rua, número, bairro)">
+        <div class="g2">
+          <input id="ex" type="number" step="0.01" inputmode="decimal" placeholder="Taxa de entrega R$">
+          <select id="ep"><option>Dinheiro</option><option>Pix</option><option>Cartão</option><option>Já pago</option></select>
+        </div>
+        <input id="eo" placeholder="Observação (ex: troco para 100)">
+        <div id="eprod" style="max-height:340px;overflow:auto;margin-bottom:10px"></div>
+        <button id="elan" style="width:100%">Lançar entrega</button>
+      </div>
+      <div id="le"></div>
+    </div>
   </div>
 </div>
 
@@ -82,7 +132,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=n=>Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const hora=d=>new Date(d).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
 
-let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null;
+let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null,produtos=[],cart={},cartM={},obsM={},lancMesa=null;
 const numMesa=id=>mesas.find(m=>m.id===id)?.numero??"?";
 
 function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();setTimeout(()=>o.stop(),250);}catch(e){}}
@@ -95,6 +145,8 @@ async function entrar(){
 }
 async function iniciar(){
   $("login").hidden=true;$("app").hidden=false;
+  const pr=await sb.from("produtos").select("*").eq("ativo",true).order("categoria").order("nome");
+  produtos=pr.data||[];desenharForm();
   await carregar();
   const rec=()=>{clearTimeout(timer);timer=setTimeout(carregar,900);};
   sb.channel("painel")
@@ -131,7 +183,7 @@ async function processar(){
 function total(ps){return ps.reduce((a,p)=>a+p.itens_pedido.reduce((b,i)=>b+i.quantidade*Number(i.preco_unitario),0),0);}
 
 function desenhar(){
-  const abertos=pedidos.filter(p=>p.status==="novo"||p.status==="impresso");
+  const abertos=pedidos.filter(p=>(p.status==="novo"||p.status==="impresso"||p.status==="pronto")&&p.tipo!=="entrega");
   $("cnt").textContent=abertos.length?`(${abertos.length})`:"";
   $("lp").innerHTML=abertos.slice().reverse().map(p=>`
     <div class="card ped ${p.status}">
@@ -144,6 +196,7 @@ function desenhar(){
       </div></div>`).join("")||'<p class="mut">Nenhum pedido em aberto.</p>';
 
   $("gm").innerHTML=mesas.map(m=>`<button class="mesa ${m.status}" data-m="${m.id}">${m.numero}<small>${m.status}</small></button>`).join("");
+  desenharEntregas();desenharCozinha();
   if(mesaSel) detalhe();
 }
 
@@ -155,6 +208,7 @@ function detalhe(){
     ${itens.map(i=>`<div class="it"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")||'<p class="mut">Sem consumo.</p>'}
     <div class="it" style="border-top:1px solid var(--bd);margin-top:6px;padding-top:8px"><b>Total</b><b>${money(total(ps))}</b></div>
     <div class="btns">
+      <button data-a="lanc">Lançar pedido</button>
       <button class="s" data-a="conta">Imprimir conta</button>
       <button data-a="pago">Fechar mesa (pago)</button>
       <button class="s" data-a="livre">Liberar sem cobrar</button>
@@ -163,6 +217,7 @@ function detalhe(){
 
 function imprimir(html){return new Promise(r=>{$("print").innerHTML=html;setTimeout(()=>{window.print();r();},150);});}
 function imprimirPedido(p){
+  if(p.tipo==="entrega")return imprimirEntrega(p);
   return imprimir(`<h3>MESA ${numMesa(p.mesa_id)}</h3><div>${hora(p.criado_em)} · ${esc(p.garcom)}</div><div class="l"></div>
   ${p.itens_pedido.map(i=>`<div style="font-size:18px"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}</div>${i.observacao?`<div>&nbsp;&nbsp;>> ${esc(i.observacao)}</div>`:""}`).join("")}<div class="l"></div>`);
 }
@@ -173,14 +228,154 @@ function imprimirConta(m){
   <div class="l"></div><div class="r"><b>TOTAL</b><b>${money(total(ps))}</b></div>`);
 }
 
+const subtotal=p=>p.itens_pedido.reduce((b,i)=>b+i.quantidade*Number(i.preco_unitario),0);
+const subCart=()=>produtos.reduce((a,p)=>a+(cart[p.id]||0)*Number(p.preco),0);
+
+function desenharForm(){
+  let h="",cat="";
+  for(const p of produtos){
+    if(p.categoria!==cat){cat=p.categoria;h+=`<div class="mut" style="margin-top:6px"><b>${esc(cat)}</b></div>`;}
+    h+=`<div class="row it"><span>${esc(p.nome)} <span class="mut">${money(p.preco)}</span></span>
+      <span class="q"><button type="button" class="s" data-d="m${p.id}">−</button><b>${cart[p.id]||0}</b><button type="button" data-d="p${p.id}">+</button></span></div>`;
+  }
+  $("eprod").innerHTML=h||'<p class="mut">Cadastre produtos no cardápio.</p>';
+  atualizaTotal();
+}
+function atualizaTotal(){
+  const taxa=parseFloat(String($("ex").value).replace(",","."))||0;
+  $("elan").textContent="Lançar entrega · "+money(subCart()+taxa);
+}
+
+function desenharEntregas(){
+  const es=pedidos.filter(p=>p.tipo==="entrega"&&p.status!=="entregue");
+  $("cnte").textContent=es.length?`(${es.length})`:"";
+  const rot={novo:"Novo",impresso:"Em preparo",pronto:"Pronto",saiu:"Saiu para entrega"};
+  $("le").innerHTML=es.slice().reverse().map(p=>`
+    <div class="card ped ${p.status}">
+      <div class="row"><b style="font-size:18px">${esc(p.cliente)}</b><span class="mut">${hora(p.criado_em)} · ${rot[p.status]||p.status}</span></div>
+      <div class="mut">${esc(p.telefone||"")}</div>
+      <div style="margin:4px 0">${esc(p.endereco)}</div>
+      ${p.itens_pedido.map(i=>`<div class="it"><span><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}</span></div>`).join("")}
+      <div class="it mut"><span>Taxa de entrega</span><span>${money(p.taxa_entrega||0)}</span></div>
+      <div class="it"><b>Total (${esc(p.pagamento||"")})</b><b>${money(subtotal(p)+Number(p.taxa_entrega||0))}</b></div>
+      ${p.observacao?`<div class="mut">Obs: ${esc(p.observacao)}</div>`:""}
+      <div class="btns">
+        <button class="s" data-a="imp" data-id="${p.id}">Imprimir</button>
+        ${p.status!=="saiu"?`<button class="s" data-a="saiu" data-id="${p.id}">Saiu para entrega</button>`:""}
+        <button data-a="entd" data-id="${p.id}">Entregue</button>
+        <button class="d" data-a="can" data-id="${p.id}">Cancelar</button>
+      </div></div>`).join("")||'<p class="mut">Nenhuma entrega em andamento.</p>';
+}
+
+async function lancar(){
+  const ids=Object.keys(cart);
+  const cliente=$("ec").value.trim(),endereco=$("ee").value.trim();
+  if(!cliente||!endereco){alert("Preencha o nome e o endereço.");return;}
+  if(!ids.length){alert("Adicione itens à entrega.");return;}
+  $("elan").disabled=true;
+  const taxa=parseFloat(String($("ex").value).replace(",","."))||0;
+  const {data:ped,error}=await sb.from("pedidos").insert({tipo:"entrega",garcom:"Painel",cliente,telefone:$("et").value.trim()||null,endereco,taxa_entrega:taxa,pagamento:$("ep").value,observacao:$("eo").value.trim()||null}).select().single();
+  if(error){alert("Erro: "+error.message+"\n(Você rodou o SQL das entregas no Supabase?)");$("elan").disabled=false;return;}
+  const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cart[k],preco_unitario:p.preco};}));
+  $("elan").disabled=false;
+  if(r.error){alert("Erro nos itens: "+r.error.message);return;}
+  cart={};["ec","et","ee","ex","eo"].forEach(i=>$(i).value="");
+  desenharForm();carregar();
+}
+
+function minutos(p){return Math.floor((Date.now()-new Date(p.criado_em))/60000);}
+function desenharCozinha(){
+  const fila=pedidos.filter(p=>["novo","impresso"].includes(p.status)&&p.itens_pedido.length);
+  $("cntc").textContent=fila.length?`(${fila.length})`:"";
+  $("lc").innerHTML=fila.map(p=>{
+    const m=minutos(p),cl=m>=20?"a":m>=10?"m":"";
+    const nome=p.tipo==="entrega"?"Entrega · "+esc(p.cliente):"Mesa "+numMesa(p.mesa_id);
+    return `<div class="card coz ${cl}"><div class="row"><b style="font-size:22px">${nome}</b><b style="font-size:20px">${m} min</b></div>
+    <div class="mut">${hora(p.criado_em)} · ${esc(p.garcom)}</div>
+    ${p.itens_pedido.map(i=>`<div class="it"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</div>`).join("")}
+    <div class="btns"><button data-a="pronto" data-id="${p.id}">Pronto</button></div></div>`;}).join("")||'<p class="mut">Nenhum pedido na cozinha.</p>';
+}
+setInterval(()=>{if(!$("app").hidden)desenharCozinha();},30000);
+
+async function carregarVendas(){
+  const ini=new Date();ini.setHours(0,0,0,0);
+  const {data,error}=await sb.from("pedidos").select("*,itens_pedido(*,produtos(nome))").gte("criado_em",ini.toISOString()).neq("status","cancelado");
+  if(error){$("kp").innerHTML='<p class="mut">Erro: '+esc(error.message)+'</p>';return;}
+  const val=p=>subtotal(p)+Number(p.taxa_entrega||0);
+  const fat=data.reduce((a,p)=>a+val(p),0),n=data.length;
+  $("kp").innerHTML=[["Faturamento",money(fat)],["Pedidos",n],["Ticket médio",money(n?fat/n:0)],["Entregas",data.filter(p=>p.tipo==="entrega").length]]
+    .map(([t,v])=>`<div class="card kpi"><span class="mut">${t}</span><b>${v}</b></div>`).join("");
+  const cont={};
+  data.forEach(p=>p.itens_pedido.forEach(i=>{const k=i.produtos?.nome||"?";cont[k]=(cont[k]||0)+i.quantidade;}));
+  const top=Object.entries(cont).sort((a,b)=>b[1]-a[1]).slice(0,8),mx=top[0]?.[1]||1;
+  $("top").innerHTML=top.map(([k,v])=>`<div style="margin-bottom:8px"><div class="row"><span>${esc(k)}</span><b>${v}</b></div><div class="bar" style="width:${v/mx*100}%"></div></div>`).join("")||'<p class="mut">Sem vendas hoje.</p>';
+  const h=Array(24).fill(0);
+  data.forEach(p=>{h[new Date(p.criado_em).getHours()]+=val(p);});
+  const hm=Math.max(...h,1);
+  $("hor").innerHTML=h.map((v,i)=>[i,v]).filter(([i,v])=>i>=10||v>0)
+    .map(([i,v])=>`<div title="${money(v)}"><span style="height:${v/hm*130}px"></span>${i}h</div>`).join("");
+}
+setInterval(()=>{if(!$("app").hidden&&!$("t-vendas").hidden)carregarVendas();},60000);
+
+function abrirLM(){
+  lancMesa=mesaSel;cartM={};obsM={};$("lms").value="";
+  $("lmt").textContent="Lançar pedido · Mesa "+numMesa(lancMesa);
+  $("lm").hidden=false;desenharLM();
+  $("lm").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function fecharLM(){$("lm").hidden=true;lancMesa=null;cartM={};obsM={};}
+function desenharLM(){
+  const q=$("lms").value.trim().toLowerCase();
+  const lista=produtos.filter(p=>!q||cartM[p.id]||p.nome.toLowerCase().includes(q)||p.categoria.toLowerCase().includes(q));
+  let h="",cat="";
+  for(const p of lista){
+    if(p.categoria!==cat){cat=p.categoria;h+=`<div class="mut" style="margin-top:6px"><b>${esc(cat)}</b></div>`;}
+    const n=cartM[p.id]||0;
+    h+=`<div class="row it"><span>${esc(p.nome)} <span class="mut">${money(p.preco)}</span></span>
+      <span class="q"><button type="button" class="s" data-d="m${p.id}">−</button><b>${n}</b><button type="button" data-d="p${p.id}">+</button></span></div>
+      ${n?`<input data-o="${p.id}" placeholder="Observação (ex: sem cebola)" value="${esc(obsM[p.id]||"")}" style="margin:0 0 6px">`:""}`;
+  }
+  $("mprod").innerHTML=h||'<p class="mut">Nenhum produto encontrado.</p>';
+  const t=produtos.reduce((a,p)=>a+(cartM[p.id]||0)*Number(p.preco),0);
+  const n=Object.values(cartM).reduce((a,b)=>a+b,0);
+  $("lmenv").textContent=n?`Enviar pedido (${n} itens · ${money(t)})`:"Enviar pedido";
+}
+async function enviarLM(){
+  const ids=Object.keys(cartM);
+  if(!ids.length){alert("Adicione itens ao pedido.");return;}
+  $("lmenv").disabled=true;
+  const {data:ped,error}=await sb.from("pedidos").insert({mesa_id:lancMesa,garcom:"Caixa"}).select().single();
+  if(error){alert("Erro: "+error.message);$("lmenv").disabled=false;return;}
+  const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cartM[k],observacao:(obsM[k]||"").trim()||null,preco_unitario:p.preco};}));
+  $("lmenv").disabled=false;
+  if(r.error){alert("Erro nos itens: "+r.error.message);return;}
+  fecharLM();carregar();
+}
+
+function imprimirEntrega(p){
+  const sub=subtotal(p),taxa=Number(p.taxa_entrega||0);
+  return imprimir(`<h3>ENTREGA</h3><div>${hora(p.criado_em)}</div><div class="l"></div>
+  <div><b>${esc(p.cliente)}</b></div><div>${esc(p.telefone||"")}</div><div>${esc(p.endereco)}</div><div class="l"></div>
+  ${p.itens_pedido.map(i=>`<div class="r"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}
+  <div class="l"></div>
+  <div class="r"><span>Itens</span><span>${money(sub)}</span></div>
+  <div class="r"><span>Entrega</span><span>${money(taxa)}</span></div>
+  <div class="r"><b>TOTAL</b><b>${money(sub+taxa)}</b></div>
+  <div>Pagamento: ${esc(p.pagamento||"")}</div>${p.observacao?`<div>Obs: ${esc(p.observacao)}</div>`:""}`);
+}
+
 async function acao(e){
   const mb=e.target.closest("[data-m]");
   if(mb){mesaSel=Number(mb.dataset.m);detalhe();return;}
   const b=e.target.closest("[data-a]");if(!b)return;
   const a=b.dataset.a,id=Number(b.dataset.id);let r;
   if(a==="x"){mesaSel=null;$("det").innerHTML="";return;}
+  if(a==="lanc"){abrirLM();return;}
   if(a==="imp"){const p=pedidos.find(x=>x.id===id);await imprimirPedido(p);r=await sb.from("pedidos").update({status:"impresso",impresso_em:new Date().toISOString()}).eq("id",id).eq("status","novo");}
   if(a==="ent")r=await sb.from("pedidos").update({status:"entregue"}).eq("id",id);
+  if(a==="saiu")r=await sb.from("pedidos").update({status:"saiu"}).eq("id",id);
+  if(a==="entd")r=await sb.from("pedidos").update({status:"entregue",fechado:true}).eq("id",id);
+  if(a==="pronto")r=await sb.from("pedidos").update({status:"pronto"}).eq("id",id);
   if(a==="can"){if(!confirm("Cancelar este pedido? O estoque será devolvido."))return;r=await sb.from("pedidos").update({status:"cancelado"}).eq("id",id);}
   if(a==="conta"){await imprimirConta(mesas.find(m=>m.id===mesaSel));return;}
   if(a==="pago"||a==="livre"){
@@ -199,9 +394,32 @@ $("sair").onclick=async()=>{await sb.auth.signOut();location.reload();};
 $("lp").addEventListener("click",acao);
 $("gm").addEventListener("click",acao);
 $("det").addEventListener("click",acao);
+$("le").addEventListener("click",acao);
+$("lc").addEventListener("click",acao);
+$("elan").onclick=lancar;
+$("lms").addEventListener("input",desenharLM);
+$("lmx").onclick=fecharLM;
+$("lmenv").onclick=enviarLM;
+$("mprod").addEventListener("click",e=>{
+  const b=e.target.closest("[data-d]");if(!b)return;
+  const k=b.dataset.d,id=k.slice(1);
+  if(k[0]==="p")cartM[id]=(cartM[id]||0)+1;
+  else if(cartM[id]){cartM[id]--;if(!cartM[id]){delete cartM[id];delete obsM[id];}}
+  desenharLM();
+});
+$("mprod").addEventListener("input",e=>{if(e.target.dataset.o)obsM[e.target.dataset.o]=e.target.value;});
+$("ex").addEventListener("input",atualizaTotal);
+$("eprod").addEventListener("click",e=>{
+  const b=e.target.closest("[data-d]");if(!b)return;
+  const k=b.dataset.d,id=k.slice(1);
+  if(k[0]==="p")cart[id]=(cart[id]||0)+1;
+  else if(cart[id]){cart[id]--;if(!cart[id])delete cart[id];}
+  desenharForm();
+});
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
-  $("t-pedidos").hidden=b.dataset.t!=="pedidos";$("t-mesas").hidden=b.dataset.t!=="mesas";
+  ["pedidos","mesas","entregas","cozinha","vendas"].forEach(t=>$("t-"+t).hidden=b.dataset.t!==t);
+  if(b.dataset.t==="vendas")carregarVendas();
 });
 sb.auth.getSession().then(({data})=>{if(data.session)iniciar();});
 </script>
