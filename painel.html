@@ -206,7 +206,7 @@ function detalhe(){
   const ps=pedidos.filter(p=>p.mesa_id===m.id);
   const itens=ps.flatMap(p=>p.itens_pedido);
   $("det").innerHTML=`<div class="card"><div class="row"><h3>Mesa ${m.numero} · ${m.status}</h3><button class="s" data-a="x">Fechar ✕</button></div>
-    ${itens.map(i=>`<div class="it"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")||'<p class="mut">Sem consumo.</p>'}
+    ${agrupar(itens).map(i=>`<div class="it"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")||'<p class="mut">Sem consumo.</p>'}
     <div class="it" style="border-top:1px solid var(--bd);margin-top:6px;padding-top:8px"><span>Subtotal</span><span>${money(total(ps))}</span></div>
     <div class="f" style="margin-top:8px">
       <label class="mut" style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" id="csv" ${pg.svc?"checked":""} style="width:auto;margin:0"> Taxa de serviço 10%</label>
@@ -234,7 +234,7 @@ function imprimirPedido(p){
 function imprimirConta(m){
   const ps=pedidos.filter(p=>p.mesa_id===m.id),itens=ps.flatMap(p=>p.itens_pedido);
   return imprimir(`<h3>CONTA - MESA ${m.numero}</h3><div>${new Date().toLocaleString("pt-BR")}</div><div class="l"></div>
-  ${itens.map(i=>`<div class="r"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}
+  ${agrupar(itens).map(i=>`<div class="r"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}
   <div class="l"></div><div class="r"><span>Subtotal</span><span>${money(total(ps))}</span></div>${pg.svc?`<div class="r"><span>Serviço 10%</span><span>${money(total(ps)*0.1)}</span></div>`:""}<div class="r"><b>TOTAL</b><b>${money(totalConta(ps))}</b></div>${pg.n>1?`<div class="r"><span>Por pessoa (${pg.n})</span><span>${money(totalConta(ps)/pg.n)}</span></div>`:""}<div>Pagamento: ${esc(pg.forma)}</div>`);
 }
 
@@ -293,6 +293,13 @@ async function lancar(){
   desenharForm();carregar();
 }
 
+function agrupar(itens){
+  const m={};
+  itens.forEach(i=>{const k=i.produto_id+"|"+i.preco_unitario;
+    if(!m[k])m[k]={produtos:{nome:i.produtos?.nome},quantidade:0,preco_unitario:i.preco_unitario};
+    m[k].quantidade+=i.quantidade;});
+  return Object.values(m);
+}
 function totalConta(ps){return total(ps)*(pg.svc?1.1:1);}
 function atualizaConta(){
   const t=$("ctot");if(!t||!mesaSel)return;
