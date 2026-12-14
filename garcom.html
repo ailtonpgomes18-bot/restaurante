@@ -112,13 +112,20 @@ function desenharCats(){
   const cs=["Todas",...new Set(produtos.map(p=>p.categoria))];
   $("cats").innerHTML=cs.map(c=>`<button class="chip ${c===catSel?"on":""}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
 }
+function agrupar(itens){
+  const m={};
+  itens.forEach(i=>{const k=i.produto_id+"|"+i.preco_unitario;
+    if(!m[k])m[k]={produtos:{nome:i.produtos?.nome},quantidade:0,preco_unitario:i.preco_unitario};
+    m[k].quantidade+=i.quantidade;});
+  return Object.values(m);
+}
 async function carregarResumo(){
   const r=$("resumo");r.hidden=true;
   const {data,error}=await sb.from("pedidos").select("*,itens_pedido(*,produtos(nome))").eq("mesa_id",mesa.id).eq("fechado",false).neq("status","cancelado").order("criado_em");
   if(error||!data.length)return;
   const itens=data.flatMap(p=>p.itens_pedido);
   const tot=itens.reduce((a,i)=>a+i.quantidade*Number(i.preco_unitario),0);
-  r.innerHTML=`<details><summary><b>Consumo da mesa: ${money(tot)}</b> <span class="mut">(${itens.length} itens lançados)</span></summary>${itens.map(i=>`<div class="row" style="margin-top:6px"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span class="mut">${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}</details>`;
+  r.innerHTML=`<details><summary><b>Consumo da mesa: ${money(tot)}</b> <span class="mut">(${itens.length} itens lançados)</span></summary>${agrupar(itens).map(i=>`<div class="row" style="margin-top:6px"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span class="mut">${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}</details>`;
   r.hidden=false;
 }
 function desenharMenu(){
