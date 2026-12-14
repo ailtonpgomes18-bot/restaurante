@@ -71,6 +71,7 @@ button.d{background:var(--red)}
     <h2>Painel do restaurante</h2>
     <div class="row">
       <label><input type="checkbox" id="auto" checked> Imprimir automático</label>
+      <a href="garcom.html" target="_blank"><button class="s">App do garçom</button></a>
       <a href="admin.html" target="_blank"><button class="s">Cardápio / Estoque</button></a>
       <button class="s" id="sair">Sair</button>
     </div>
@@ -132,7 +133,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=n=>Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const hora=d=>new Date(d).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
 
-let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null,produtos=[],cart={},cartM={},obsM={},lancMesa=null;
+let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null,produtos=[],cart={},cartM={},obsM={},lancMesa=null,pg={svc:false,n:1,forma:"Dinheiro"};
 const numMesa=id=>mesas.find(m=>m.id===id)?.numero??"?";
 
 function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();setTimeout(()=>o.stop(),250);}catch(e){}}
@@ -197,7 +198,7 @@ function desenhar(){
 
   $("gm").innerHTML=mesas.map(m=>`<button class="mesa ${m.status}" data-m="${m.id}">${m.numero}<small>${m.status}</small></button>`).join("");
   desenharEntregas();desenharCozinha();
-  if(mesaSel) detalhe();
+  if(mesaSel&&!$("det").contains(document.activeElement)) detalhe();
 }
 
 function detalhe(){
@@ -206,7 +207,16 @@ function detalhe(){
   const itens=ps.flatMap(p=>p.itens_pedido);
   $("det").innerHTML=`<div class="card"><div class="row"><h3>Mesa ${m.numero} · ${m.status}</h3><button class="s" data-a="x">Fechar ✕</button></div>
     ${itens.map(i=>`<div class="it"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")||'<p class="mut">Sem consumo.</p>'}
-    <div class="it" style="border-top:1px solid var(--bd);margin-top:6px;padding-top:8px"><b>Total</b><b>${money(total(ps))}</b></div>
+    <div class="it" style="border-top:1px solid var(--bd);margin-top:6px;padding-top:8px"><span>Subtotal</span><span>${money(total(ps))}</span></div>
+    <div class="f" style="margin-top:8px">
+      <label class="mut" style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" id="csv" ${pg.svc?"checked":""} style="width:auto;margin:0"> Taxa de serviço 10%</label>
+      <div class="g2">
+        <input id="cpe" type="number" min="1" value="${pg.n}" placeholder="Dividir por (pessoas)">
+        <select id="cfm">${["Dinheiro","Pix","Cartão débito","Cartão crédito"].map(f=>`<option ${f===pg.forma?"selected":""}>${f}</option>`).join("")}</select>
+      </div>
+    </div>
+    <div class="it"><b>Total</b><b id="ctot"></b></div>
+    <div class="mut" id="cdiv"></div>
     <div class="btns">
       <button data-a="lanc">Lançar pedido</button>
       <button class="s" data-a="conta">Imprimir conta</button>
@@ -225,7 +235,7 @@ function imprimirConta(m){
   const ps=pedidos.filter(p=>p.mesa_id===m.id),itens=ps.flatMap(p=>p.itens_pedido);
   return imprimir(`<h3>CONTA - MESA ${m.numero}</h3><div>${new Date().toLocaleString("pt-BR")}</div><div class="l"></div>
   ${itens.map(i=>`<div class="r"><span>${i.quantidade}x ${esc(i.produtos?.nome)}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}
-  <div class="l"></div><div class="r"><b>TOTAL</b><b>${money(total(ps))}</b></div>`);
+  <div class="l"></div><div class="r"><span>Subtotal</span><span>${money(total(ps))}</span></div>${pg.svc?`<div class="r"><span>Serviço 10%</span><span>${money(total(ps)*0.1)}</span></div>`:""}<div class="r"><b>TOTAL</b><b>${money(totalConta(ps))}</b></div>${pg.n>1?`<div class="r"><span>Por pessoa (${pg.n})</span><span>${money(totalConta(ps)/pg.n)}</span></div>`:""}<div>Pagamento: ${esc(pg.forma)}</div>`);
 }
 
 const subtotal=p=>p.itens_pedido.reduce((b,i)=>b+i.quantidade*Number(i.preco_unitario),0);
@@ -282,6 +292,16 @@ async function lancar(){
   cart={};["ec","et","ee","ex","eo"].forEach(i=>$(i).value="");
   desenharForm();carregar();
 }
+
+function totalConta(ps){return total(ps)*(pg.svc?1.1:1);}
+function atualizaConta(){
+  const t=$("ctot");if(!t||!mesaSel)return;
+  const ps=pedidos.filter(p=>p.mesa_id===mesaSel),tot=totalConta(ps);
+  t.textContent=money(tot);
+  $("cdiv").textContent=pg.n>1?`${pg.n} pessoas · ${money(tot/pg.n)} cada`:"";
+}
+const _detalhe=detalhe;
+detalhe=function(){_detalhe();atualizaConta();};
 
 function minutos(p){return Math.floor((Date.now()-new Date(p.criado_em))/60000);}
 function desenharCozinha(){
@@ -366,7 +386,7 @@ function imprimirEntrega(p){
 
 async function acao(e){
   const mb=e.target.closest("[data-m]");
-  if(mb){mesaSel=Number(mb.dataset.m);detalhe();return;}
+  if(mb){mesaSel=Number(mb.dataset.m);pg={svc:false,n:1,forma:"Dinheiro"};detalhe();return;}
   const b=e.target.closest("[data-a]");if(!b)return;
   const a=b.dataset.a,id=Number(b.dataset.id);let r;
   if(a==="x"){mesaSel=null;$("det").innerHTML="";return;}
@@ -380,7 +400,7 @@ async function acao(e){
   if(a==="conta"){await imprimirConta(mesas.find(m=>m.id===mesaSel));return;}
   if(a==="pago"||a==="livre"){
     if(!confirm(a==="pago"?"Fechar a mesa como paga?":"Liberar a mesa sem cobrar?"))return;
-    r=await sb.from("pedidos").update({fechado:true}).eq("mesa_id",mesaSel).eq("fechado",false);
+    r=await sb.from("pedidos").update({fechado:true,pagamento:a==="pago"?pg.forma:null}).eq("mesa_id",mesaSel).eq("fechado",false);
     if(!r.error)r=await sb.from("mesas").update({status:"livre"}).eq("id",mesaSel);
     mesaSel=null;$("det").innerHTML="";
   }
@@ -396,6 +416,12 @@ $("gm").addEventListener("click",acao);
 $("det").addEventListener("click",acao);
 $("le").addEventListener("click",acao);
 $("lc").addEventListener("click",acao);
+$("det").addEventListener("input",e=>{
+  if(e.target.id==="csv")pg.svc=e.target.checked;
+  if(e.target.id==="cpe")pg.n=Math.max(1,parseInt(e.target.value)||1);
+  if(e.target.id==="cfm")pg.forma=e.target.value;
+  atualizaConta();
+});
 $("elan").onclick=lancar;
 $("lms").addEventListener("input",desenharLM);
 $("lmx").onclick=fecharLM;
