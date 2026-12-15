@@ -159,14 +159,20 @@ async function iniciar(){
 }
 async function carregar(){
   const [p,m]=await Promise.all([
-    sb.from("pedidos").select("*,itens_pedido(*,produtos(nome))").eq("fechado",false).neq("status","cancelado").order("criado_em"),
+    sb.from("pedidos").select("*,itens_pedido(*,produtos(nome,categoria))").eq("fechado",false).neq("status","cancelado").order("criado_em"),
     sb.from("mesas").select("*").order("numero")]);
   if(p.error){$("aviso").textContent=p.error.message.includes("fechado")?"Falta rodar o SQL da coluna 'fechado' no Supabase (veja instruções).":"Erro: "+p.error.message;return;}
   $("aviso").textContent="";
   pedidos=p.data;mesas=m.data||[];
+  const vistas={};
+  pedidos.forEach(x=>{
+    const tarde=x.tipo!=="entrega"&&vistas[x.mesa_id];
+    if(x.tipo!=="entrega")vistas[x.mesa_id]=true;
+    x.itens_cozinha=tarde?x.itens_pedido.filter(i=>!BEBIDAS.includes(i.produtos?.categoria)):x.itens_pedido;
+  });
   desenhar();
   if($("auto").checked){
-    for(const x of pedidos) if(!x.impresso_em&&x.status==="novo"&&x.itens_pedido.length&&!fila.includes(x.id)) fila.push(x.id);
+    for(const x of pedidos) if(!x.impresso_em&&x.status==="novo"&&x.itens_cozinha.length&&!fila.includes(x.id)) fila.push(x.id);
     processar();
   }
 }
@@ -184,12 +190,12 @@ async function processar(){
 function total(ps){return ps.reduce((a,p)=>a+p.itens_pedido.reduce((b,i)=>b+i.quantidade*Number(i.preco_unitario),0),0);}
 
 function desenhar(){
-  const abertos=pedidos.filter(p=>(p.status==="novo"||p.status==="impresso"||p.status==="pronto")&&p.tipo!=="entrega");
+  const abertos=pedidos.filter(p=>(p.status==="novo"||p.status==="impresso"||p.status==="pronto")&&p.tipo!=="entrega"&&p.itens_cozinha.length);
   $("cnt").textContent=abertos.length?`(${abertos.length})`:"";
   $("lp").innerHTML=abertos.slice().reverse().map(p=>`
     <div class="card ped ${p.status}">
       <div class="row"><b style="font-size:20px">Mesa ${numMesa(p.mesa_id)}</b><span class="mut">${hora(p.criado_em)} · ${esc(p.garcom)}</span></div>
-      ${p.itens_pedido.map(i=>`<div class="it"><span><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</span></div>`).join("")}
+      ${p.itens_cozinha.map(i=>`<div class="it"><span><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</span></div>`).join("")}
       <div class="btns">
         <button class="s" data-a="imp" data-id="${p.id}">Imprimir</button>
         <button data-a="ent" data-id="${p.id}">Entregue</button>
@@ -229,7 +235,7 @@ function imprimir(html){return new Promise(r=>{$("print").innerHTML=html;setTime
 function imprimirPedido(p){
   if(p.tipo==="entrega")return imprimirEntrega(p);
   return imprimir(`<h3>MESA ${numMesa(p.mesa_id)}</h3><div>${hora(p.criado_em)} · ${esc(p.garcom)}</div><div class="l"></div>
-  ${p.itens_pedido.map(i=>`<div style="font-size:18px"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}</div>${i.observacao?`<div>&nbsp;&nbsp;>> ${esc(i.observacao)}</div>`:""}`).join("")}<div class="l"></div>`);
+  ${p.itens_cozinha.map(i=>`<div style="font-size:18px"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}</div>${i.observacao?`<div>&nbsp;&nbsp;>> ${esc(i.observacao)}</div>`:""}`).join("")}<div class="l"></div>`);
 }
 function imprimirConta(m){
   const ps=pedidos.filter(p=>p.mesa_id===m.id),itens=ps.flatMap(p=>p.itens_pedido);
@@ -310,16 +316,17 @@ function atualizaConta(){
 const _detalhe=detalhe;
 detalhe=function(){_detalhe();atualizaConta();};
 
+const BEBIDAS=["Refrigerantes","Cervejas","Sucos"];
 function minutos(p){return Math.floor((Date.now()-new Date(p.criado_em))/60000);}
 function desenharCozinha(){
-  const fila=pedidos.filter(p=>["novo","impresso"].includes(p.status)&&p.itens_pedido.length);
+  const fila=pedidos.filter(p=>["novo","impresso"].includes(p.status)&&p.itens_cozinha.length);
   $("cntc").textContent=fila.length?`(${fila.length})`:"";
   $("lc").innerHTML=fila.map(p=>{
     const m=minutos(p),cl=m>=20?"a":m>=10?"m":"";
     const nome=p.tipo==="entrega"?"Entrega · "+esc(p.cliente):"Mesa "+numMesa(p.mesa_id);
     return `<div class="card coz ${cl}"><div class="row"><b style="font-size:22px">${nome}</b><b style="font-size:20px">${m} min</b></div>
     <div class="mut">${hora(p.criado_em)} · ${esc(p.garcom)}</div>
-    ${p.itens_pedido.map(i=>`<div class="it"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</div>`).join("")}
+    ${p.itens_cozinha.map(i=>`<div class="it"><b>${i.quantidade}x</b> ${esc(i.produtos?.nome)}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</div>`).join("")}
     <div class="btns"><button data-a="pronto" data-id="${p.id}">Pronto</button></div></div>`;}).join("")||'<p class="mut">Nenhum pedido na cozinha.</p>';
 }
 setInterval(()=>{if(!$("app").hidden)desenharCozinha();},30000);
