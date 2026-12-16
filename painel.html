@@ -37,6 +37,7 @@ button.d{background:var(--red)}
 .q{display:flex;align-items:center;gap:8px}.q button{width:34px;height:34px;padding:0;font-size:18px}.q b{min-width:20px;text-align:center}
 .ped.saiu{border-left-color:#2563eb}
 .ped.pronto{border-left-color:var(--pri)}
+#mm[hidden]{display:none!important}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
 .kpi b{display:block;font-size:24px}
 .bar{height:8px;background:var(--pri);border-radius:4px;margin-top:3px}
@@ -91,6 +92,7 @@ button.d{background:var(--red)}
     <div id="lm" class="card f" hidden>
       <div class="row"><h3 id="lmt">Lançar pedido</h3><button class="s" type="button" id="lmx">Cancelar</button></div>
       <input id="lms" placeholder="Buscar produto (ex: calabresa, coca)">
+      <button class="s" type="button" data-mm="M" style="width:100%;margin-bottom:8px">Pizza meio a meio</button><div id="lmm"></div>
       <div id="mprod" style="max-height:380px;overflow:auto;margin-bottom:10px"></div>
       <button id="lmenv" style="width:100%">Enviar pedido</button>
     </div>
@@ -117,7 +119,8 @@ button.d{background:var(--red)}
           <select id="ep"><option>Dinheiro</option><option>Pix</option><option>Cartão</option><option>Já pago</option></select>
         </div>
         <input id="eo" placeholder="Observação (ex: troco para 100)">
-        <div id="eprod" style="max-height:340px;overflow:auto;margin-bottom:10px"></div>
+        <button class="s" type="button" data-mm="E" style="width:100%;margin-bottom:8px">Pizza meio a meio</button><div id="lme"></div>
+      <div id="eprod" style="max-height:340px;overflow:auto;margin-bottom:10px"></div>
         <button id="elan" style="width:100%">Lançar entrega</button>
       </div>
       <div id="le"></div>
@@ -125,6 +128,17 @@ button.d{background:var(--red)}
   </div>
 </div>
 
+<div id="mm" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:center;justify-content:center;padding:14px">
+  <div class="card f" style="width:100%;max-width:420px;margin:0">
+    <h3>Pizza meio a meio</h3>
+    <div class="mut" style="margin-bottom:8px">Vale o preço da pizza mais cara.</div>
+    <select id="mma"></select><select id="mmb"></select>
+    <div class="mut" id="mmp" style="margin-bottom:8px"></div>
+    <input id="mmq" type="number" min="1" value="1">
+    <input id="mmo" placeholder="Observação (ex: sem cebola)">
+    <div class="row"><button class="s" type="button" id="mmc">Cancelar</button><button type="button" id="mmok">Adicionar</button></div>
+  </div>
+</div>
 <div id="print"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -135,7 +149,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=n=>Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const hora=d=>new Date(d).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
 
-let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null,produtos=[],cart={},cartM={},obsM={},lancMesa=null,pg={svc:false,n:1,forma:"Dinheiro"};
+let pedidos=[],mesas=[],mesaSel=null,timer=null,fila=[],imprimindo=false,audio=null,produtos=[],cart={},cartM={},obsM={},lancMesa=null,meiosM=[],meiosE=[],mmAlvo=null,pg={svc:false,n:1,forma:"Dinheiro"};
 const numMesa=id=>mesas.find(m=>m.id===id)?.numero??"?";
 
 function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();setTimeout(()=>o.stop(),250);}catch(e){}}
@@ -247,7 +261,7 @@ function imprimirConta(m){
 }
 
 const subtotal=p=>p.itens_pedido.reduce((b,i)=>b+i.quantidade*Number(i.preco_unitario),0);
-const subCart=()=>produtos.reduce((a,p)=>a+(cart[p.id]||0)*Number(p.preco),0);
+const subCart=()=>produtos.reduce((a,p)=>a+(cart[p.id]||0)*Number(p.preco),0)+meiosE.reduce((a,m)=>a+m.q*precoM(m.a,m.b),0);
 
 function desenharForm(){
   let h="",cat="";
@@ -289,15 +303,15 @@ async function lancar(){
   const ids=Object.keys(cart);
   const cliente=$("ec").value.trim(),endereco=$("ee").value.trim();
   if(!cliente||!endereco){alert("Preencha o nome e o endereço.");return;}
-  if(!ids.length){alert("Adicione itens à entrega.");return;}
+  if(!ids.length&&!meiosE.length){alert("Adicione itens à entrega.");return;}
   $("elan").disabled=true;
   const taxa=parseFloat(String($("ex").value).replace(",","."))||0;
   const {data:ped,error}=await sb.from("pedidos").insert({tipo:"entrega",garcom:"Painel",cliente,telefone:$("et").value.trim()||null,endereco,taxa_entrega:taxa,pagamento:$("ep").value,observacao:$("eo").value.trim()||null}).select().single();
   if(error){alert("Erro: "+error.message+"\n(Você rodou o SQL das entregas no Supabase?)");$("elan").disabled=false;return;}
-  const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cart[k],preco_unitario:p.preco};}));
+  const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cart[k],preco_unitario:p.preco};}).concat(itensMM(meiosE,ped.id)));
   $("elan").disabled=false;
   if(r.error){alert("Erro nos itens: "+r.error.message);return;}
-  cart={};["ec","et","ee","ex","eo"].forEach(i=>$(i).value="");
+  cart={};meiosE=[];$("lme").innerHTML="";["ec","et","ee","ex","eo"].forEach(i=>$(i).value="");
   desenharForm();carregar();
 }
 
@@ -354,13 +368,36 @@ async function carregarVendas(){
 }
 setInterval(()=>{if(!$("app").hidden&&!$("t-vendas").hidden)carregarVendas();},60000);
 
+const nm=p=>p.nome.replace(/^Pizza /,"");
+const precoM=(a,b)=>Math.max(Number(a.preco),Number(b.preco));
+function abrirMM(alvo){
+  const o=produtos.filter(p=>p.categoria==="Pizzas").map(p=>`<option value="${p.id}">${esc(nm(p))} · ${money(p.preco)}</option>`).join("");
+  if(!o){alert("Cadastre pizzas na categoria Pizzas.");return;}
+  mmAlvo=alvo;$("mma").innerHTML=o;$("mmb").innerHTML=o;$("mmb").selectedIndex=Math.min(1,$("mmb").options.length-1);
+  $("mmq").value=1;$("mmo").value="";$("mm").hidden=false;atualizaMM();
+}
+function atualizaMM(){const a=produtos.find(p=>p.id==$("mma").value),b=produtos.find(p=>p.id==$("mmb").value);if(a&&b)$("mmp").textContent="Preço: "+money(precoM(a,b))+" (vale o maior)";}
+function addMM(){
+  const a=produtos.find(p=>p.id==$("mma").value),b=produtos.find(p=>p.id==$("mmb").value);
+  if(!a||!b||a.id===b.id){alert("Escolha dois sabores diferentes.");return;}
+  (mmAlvo==="M"?meiosM:meiosE).push({a,b,q:Math.max(1,parseInt($("mmq").value)||1),obs:$("mmo").value.trim()});
+  $("mm").hidden=true;desenharMM();
+}
+function desenharMM(){
+  const h=(arr,k)=>arr.map((m,i)=>`<div class="card"><div class="row"><div><b>${m.q}x Meio a meio</b><div class="mut">½ ${esc(nm(m.a))} + ½ ${esc(nm(m.b))} · ${money(precoM(m.a,m.b))}</div>${m.obs?`<div class="mut">→ ${esc(m.obs)}</div>`:""}</div><button class="s" type="button" data-rm="${k}${i}">Remover</button></div></div>`).join("");
+  $("lmm").innerHTML=h(meiosM,"M");$("lme").innerHTML=h(meiosE,"E");
+  desenharLM();atualizaTotal();
+}
+const itensMM=(arr,pid)=>arr.map(m=>{const mx=Number(m.a.preco)>=Number(m.b.preco)?m.a:m.b,mn=mx===m.a?m.b:m.a;
+  return{pedido_id:pid,produto_id:mx.id,produto2_id:mn.id,nome_meio:`Pizza Meio a Meio: ${nm(m.a)} + ${nm(m.b)}`,quantidade:m.q,observacao:m.obs||null,preco_unitario:mx.preco};});
+
 function abrirLM(){
-  lancMesa=mesaSel;cartM={};obsM={};$("lms").value="";
+  lancMesa=mesaSel;cartM={};obsM={};meiosM=[];$("lmm").innerHTML="";$("lms").value="";
   $("lmt").textContent="Lançar pedido · Mesa "+numMesa(lancMesa);
   $("lm").hidden=false;desenharLM();
   $("lm").scrollIntoView({behavior:"smooth",block:"start"});
 }
-function fecharLM(){$("lm").hidden=true;lancMesa=null;cartM={};obsM={};}
+function fecharLM(){$("lm").hidden=true;lancMesa=null;cartM={};obsM={};meiosM=[];}
 function desenharLM(){
   const q=$("lms").value.trim().toLowerCase();
   const lista=produtos.filter(p=>!q||cartM[p.id]||p.nome.toLowerCase().includes(q)||p.categoria.toLowerCase().includes(q));
@@ -373,17 +410,17 @@ function desenharLM(){
       ${n?`<input data-o="${p.id}" placeholder="Observação (ex: sem cebola)" value="${esc(obsM[p.id]||"")}" style="margin:0 0 6px">`:""}`;
   }
   $("mprod").innerHTML=h||'<p class="mut">Nenhum produto encontrado.</p>';
-  const t=produtos.reduce((a,p)=>a+(cartM[p.id]||0)*Number(p.preco),0);
-  const n=Object.values(cartM).reduce((a,b)=>a+b,0);
+  const t=produtos.reduce((a,p)=>a+(cartM[p.id]||0)*Number(p.preco),0)+meiosM.reduce((a,m)=>a+m.q*precoM(m.a,m.b),0);
+  const n=Object.values(cartM).reduce((a,b)=>a+b,0)+meiosM.reduce((a,m)=>a+m.q,0);
   $("lmenv").textContent=n?`Enviar pedido (${n} itens · ${money(t)})`:"Enviar pedido";
 }
 async function enviarLM(){
   const ids=Object.keys(cartM);
-  if(!ids.length){alert("Adicione itens ao pedido.");return;}
+  if(!ids.length&&!meiosM.length){alert("Adicione itens ao pedido.");return;}
   $("lmenv").disabled=true;
   const {data:ped,error}=await sb.from("pedidos").insert({mesa_id:lancMesa,garcom:"Caixa"}).select().single();
   if(error){alert("Erro: "+error.message);$("lmenv").disabled=false;return;}
-  const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cartM[k],observacao:(obsM[k]||"").trim()||null,preco_unitario:p.preco};}));
+  const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cartM[k],observacao:(obsM[k]||"").trim()||null,preco_unitario:p.preco};}).concat(itensMM(meiosM,ped.id)));
   $("lmenv").disabled=false;
   if(r.error){alert("Erro nos itens: "+r.error.message);return;}
   fecharLM();carregar();
@@ -441,6 +478,13 @@ $("det").addEventListener("input",e=>{
 });
 $("elan").onclick=lancar;
 $("lms").addEventListener("input",desenharLM);
+$("mma").onchange=atualizaMM;$("mmb").onchange=atualizaMM;
+$("mmc").onclick=()=>{$("mm").hidden=true;};$("mmok").onclick=addMM;
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-mm]");if(b){abrirMM(b.dataset.mm);return;}
+  const r=e.target.closest("[data-rm]");
+  if(r){const k=r.dataset.rm;(k[0]==="M"?meiosM:meiosE).splice(Number(k.slice(1)),1);desenharMM();}
+});
 $("lmx").onclick=fecharLM;
 $("lmenv").onclick=enviarLM;
 $("mprod").addEventListener("click",e=>{
