@@ -37,7 +37,9 @@ button.d{background:var(--red)}
 .q{display:flex;align-items:center;gap:8px}.q button{width:34px;height:34px;padding:0;font-size:18px}.q b{min-width:20px;text-align:center}
 .ped.saiu{border-left-color:#2563eb}
 .ped.pronto{border-left-color:var(--pri)}
-#mm[hidden]{display:none!important}
+#mm[hidden],#ed[hidden]{display:none!important}
+.tag{padding:2px 10px;border-radius:12px;font-size:12px;border:1px solid var(--bd);white-space:nowrap}
+.tag.ok{border-color:var(--pri);color:var(--pri)}.tag.ab{border-color:var(--amb);color:var(--amb)}.tag.x{border-color:var(--red);color:var(--red)}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
 .kpi b{display:block;font-size:24px}
 .bar{height:8px;background:var(--pri);border-radius:4px;margin-top:3px}
@@ -49,9 +51,10 @@ button.d{background:var(--red)}
 #print{display:none}
 @media print{
   body>*:not(#print){display:none!important}
-  body{padding:0;background:#fff}
-  #print{display:block;font-family:monospace;font-size:14px;width:72mm;color:#000}
-  #print h3{margin:0 0 6px;font-size:20px}
+  html,body{margin:0;padding:0;background:#fff;height:auto}
+  @page{margin:0}
+  #print{display:block;font-family:monospace;font-size:var(--pf,17px);width:var(--pw,48mm);color:#000;padding:2mm 0 8mm;font-weight:600}
+  #print h3{margin:0 0 6px;font-size:1.4em}
   #print .l{border-top:1px dashed #000;margin:6px 0}
   #print .r{display:flex;justify-content:space-between}
 }
@@ -74,6 +77,8 @@ button.d{background:var(--red)}
     <div class="brand"><img class="lg logo-s" alt=""><h2>Painel do restaurante</h2></div>
     <div class="row">
       <label><input type="checkbox" id="auto" checked> Imprimir automático</label>
+      <select id="papel" style="padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"><option value="48mm">Papel 58mm</option><option value="72mm">Papel 80mm</option></select>
+      <select id="fonte" style="padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"><option value="14px">Fonte normal</option><option value="17px" selected>Fonte grande</option><option value="20px">Fonte muito grande</option></select>
       <a href="garcom.html" target="_blank"><button class="s">App do garçom</button></a>
       <a href="admin.html" target="_blank"><button class="s">Cardápio / Estoque</button></a>
       <button class="s" id="sair">Sair</button>
@@ -86,6 +91,7 @@ button.d{background:var(--red)}
     <button data-t="entregas">Entregas <span id="cnte"></span></button>
     <button data-t="cozinha">Cozinha <span id="cntc"></span></button>
     <button data-t="vendas">Vendas</button>
+    <button data-t="historico">Histórico</button>
   </div>
   <div id="t-pedidos"><div class="grid" id="lp"></div></div>
   <div id="t-mesas" hidden>
@@ -98,6 +104,14 @@ button.d{background:var(--red)}
     </div>
     <div id="det"></div>
     <div class="mesas" id="gm"></div>
+  </div>
+  <div id="t-historico" hidden>
+    <div class="row f" style="margin-bottom:10px;justify-content:flex-start;gap:8px">
+      <span class="mut">Dia:</span><input id="hd" type="date" style="width:auto;margin:0">
+    </div>
+    <div class="kpis" id="hk"></div>
+    <div class="card"><h3>Recebido por forma de pagamento</h3><div id="hp"></div></div>
+    <div id="hc"></div>
   </div>
   <div id="t-cozinha" hidden><div class="grid" id="lc"></div></div>
   <div id="t-vendas" hidden>
@@ -112,7 +126,8 @@ button.d{background:var(--red)}
       <div class="card f">
         <h3>Nova entrega</h3>
         <input id="ec" placeholder="Nome do cliente">
-        <input id="et" type="tel" placeholder="Telefone">
+        <input id="et" type="tel" placeholder="Telefone (com DDD)">
+        <div class="mut" id="cli" style="margin-bottom:6px"></div>
         <input id="ee" placeholder="Endereço (rua, número, bairro)">
         <div class="g2">
           <input id="ex" type="number" step="0.01" inputmode="decimal" placeholder="Taxa de entrega R$">
@@ -128,10 +143,19 @@ button.d{background:var(--red)}
   </div>
 </div>
 
+<div id="ed" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:center;justify-content:center;padding:14px">
+  <div class="card f" style="width:100%;max-width:480px;max-height:90vh;overflow:auto;margin:0">
+    <div class="row"><h3 id="edt">Editar pedido</h3><button class="s" type="button" id="edx">Fechar</button></div>
+    <div id="edl"></div>
+    <div class="mut" style="margin:8px 0 4px">Adicionar item</div>
+    <div class="g2"><select id="eds"></select><input id="edq" type="number" min="1" value="1"></div>
+    <button type="button" id="edadd" style="width:100%">Adicionar ao pedido</button>
+  </div>
+</div>
 <div id="mm" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:center;justify-content:center;padding:14px">
   <div class="card f" style="width:100%;max-width:420px;margin:0">
     <h3>Pizza meio a meio</h3>
-    <div class="mut" style="margin-bottom:8px">Vale o preço da pizza mais cara.</div>
+    <div class="mut" style="margin-bottom:8px">Cada sabor vale metade do preço da sua pizza.</div>
     <select id="mma"></select><select id="mmb"></select>
     <div class="mut" id="mmp" style="margin-bottom:8px"></div>
     <input id="mmq" type="number" min="1" value="1">
@@ -214,6 +238,7 @@ function desenhar(){
       ${p.itens_cozinha.map(i=>`<div class="it"><span><b>${i.quantidade}x</b> ${esc(nomeI(i))}${i.observacao?`<div class="mut">→ ${esc(i.observacao)}</div>`:""}</span></div>`).join("")}
       <div class="btns">
         <button class="s" data-a="imp" data-id="${p.id}">Imprimir</button>
+        <button class="s" data-a="edit" data-id="${p.id}">Editar</button>
         <button data-a="ent" data-id="${p.id}">Entregue</button>
         <button class="d" data-a="can" data-id="${p.id}">Cancelar</button>
       </div></div>`).join("")||'<p class="mut">Nenhum pedido em aberto.</p>';
@@ -229,6 +254,7 @@ function detalhe(){
   const itens=ps.flatMap(p=>p.itens_pedido);
   $("det").innerHTML=`<div class="card"><div class="row"><h3>Mesa ${m.numero} · ${m.status}</h3><button class="s" data-a="x">Fechar ✕</button></div>
     ${agrupar(itens).map(i=>`<div class="it"><span>${i.quantidade}x ${esc(nomeI(i))}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")||'<p class="mut">Sem consumo.</p>'}
+    <div class="btns" style="margin:8px 0">${ps.map(p=>`<button class="s" data-a="edit" data-id="${p.id}">Editar pedido das ${hora(p.criado_em)}</button>`).join("")}</div>
     <div class="it" style="border-top:1px solid var(--bd);margin-top:6px;padding-top:8px"><span>Subtotal</span><span>${money(total(ps))}</span></div>
     <div class="f" style="margin-top:8px">
       <label class="mut" style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" id="csv" ${pg.svc?"checked":""} style="width:auto;margin:0"> Taxa de serviço 10%</label>
@@ -251,7 +277,7 @@ function imprimir(html){return new Promise(r=>{$("print").innerHTML=html;setTime
 function imprimirPedido(p){
   if(p.tipo==="entrega")return imprimirEntrega(p);
   return imprimir(`<h3>MESA ${numMesa(p.mesa_id)}</h3><div>${hora(p.criado_em)} · ${esc(p.garcom)}</div><div class="l"></div>
-  ${p.itens_cozinha.map(i=>`<div style="font-size:18px"><b>${i.quantidade}x</b> ${esc(nomeI(i))}</div>${i.observacao?`<div>&nbsp;&nbsp;>> ${esc(i.observacao)}</div>`:""}`).join("")}<div class="l"></div>`);
+  ${p.itens_cozinha.map(i=>`<div style="font-size:1.25em"><b>${i.quantidade}x</b> ${esc(nomeI(i))}</div>${i.observacao?`<div>&nbsp;&nbsp;>> ${esc(i.observacao)}</div>`:""}`).join("")}<div class="l"></div>`);
 }
 function imprimirConta(m){
   const ps=pedidos.filter(p=>p.mesa_id===m.id),itens=ps.flatMap(p=>p.itens_pedido);
@@ -293,6 +319,7 @@ function desenharEntregas(){
       ${p.observacao?`<div class="mut">Obs: ${esc(p.observacao)}</div>`:""}
       <div class="btns">
         <button class="s" data-a="imp" data-id="${p.id}">Imprimir</button>
+        <button class="s" data-a="edit" data-id="${p.id}">Editar</button>
         ${p.status!=="saiu"?`<button class="s" data-a="saiu" data-id="${p.id}">Saiu para entrega</button>`:""}
         <button data-a="entd" data-id="${p.id}">Entregue</button>
         <button class="d" data-a="can" data-id="${p.id}">Cancelar</button>
@@ -306,7 +333,7 @@ async function lancar(){
   if(!ids.length&&!meiosE.length){alert("Adicione itens à entrega.");return;}
   $("elan").disabled=true;
   const taxa=parseFloat(String($("ex").value).replace(",","."))||0;
-  const {data:ped,error}=await sb.from("pedidos").insert({tipo:"entrega",garcom:"Painel",cliente,telefone:$("et").value.trim()||null,endereco,taxa_entrega:taxa,pagamento:$("ep").value,observacao:$("eo").value.trim()||null}).select().single();
+  const {data:ped,error}=await sb.from("pedidos").insert({tipo:"entrega",garcom:"Painel",cliente,telefone:$("et").value.replace(/\D/g,"")||null,endereco,taxa_entrega:taxa,pagamento:$("ep").value,observacao:$("eo").value.trim()||null}).select().single();
   if(error){alert("Erro: "+error.message+"\n(Você rodou o SQL das entregas no Supabase?)");$("elan").disabled=false;return;}
   const r=await sb.from("itens_pedido").insert(ids.map(k=>{const p=produtos.find(x=>x.id==k);return{pedido_id:ped.id,produto_id:p.id,quantidade:cart[k],preco_unitario:p.preco};}).concat(itensMM(meiosE,ped.id)));
   $("elan").disabled=false;
@@ -368,15 +395,66 @@ async function carregarVendas(){
 }
 setInterval(()=>{if(!$("app").hidden&&!$("t-vendas").hidden)carregarVendas();},60000);
 
+function estadoPg(p){
+  if(p.status==="cancelado")return["Cancelado","x"];
+  if(p.tipo==="entrega"){
+    if(p.status==="entregue")return["Entregue · "+(p.pagamento||"-"),"ok"];
+    return["Em andamento · "+(p.pagamento||"-"),"ab"];
+  }
+  if(p.fechado)return p.pagamento?["Pago · "+p.pagamento,"ok"]:["Liberada sem cobrar","x"];
+  return["Em aberto","ab"];
+}
+async function carregarHist(){
+  const ini=$("hd").value?new Date($("hd").value+"T00:00:00"):new Date();ini.setHours(0,0,0,0);
+  const fim=new Date(ini);fim.setDate(fim.getDate()+1);
+  const {data,error}=await sb.from("pedidos").select("*,itens_pedido(*,produtos(nome))").gte("criado_em",ini.toISOString()).lt("criado_em",fim.toISOString()).order("criado_em");
+  if(error){$("hc").innerHTML='<p class="mut">Erro: '+esc(error.message)+'</p>';return;}
+  const val=p=>subtotal(p)+Number(p.taxa_entrega||0);
+  const soma=a=>a.reduce((t,p)=>t+val(p),0);
+  const ativos=data.filter(p=>p.status!=="cancelado");
+  const pagos=ativos.filter(p=>estadoPg(p)[1]==="ok");
+  const abertos=ativos.filter(p=>estadoPg(p)[1]==="ab");
+  $("hk").innerHTML=[["Total do dia",money(soma(ativos))],["Recebido",money(soma(pagos))],["Em aberto",money(soma(abertos))],["Pedidos",ativos.length]]
+    .map(([t,v])=>`<div class="card kpi"><span class="mut">${t}</span><b>${v}</b></div>`).join("");
+  const pf={};pagos.forEach(p=>{const f=p.pagamento||"Outro";pf[f]=(pf[f]||0)+val(p);});
+  $("hp").innerHTML=Object.entries(pf).map(([f,v])=>`<div class="it"><span>${esc(f)}</span><b>${money(v)}</b></div>`).join("")||'<p class="mut">Nenhum pagamento registrado.</p>';
+  const gr={};
+  data.forEach(p=>{const k=p.tipo==="entrega"?"E":String(p.mesa_id);(gr[k]=gr[k]||[]).push(p);});
+  const ks=Object.keys(gr).sort((a,b)=>a==="E"?1:b==="E"?-1:numMesa(Number(a))-numMesa(Number(b)));
+  $("hc").innerHTML=ks.map(k=>{
+    const ps=gr[k],tot=soma(ps.filter(p=>p.status!=="cancelado"));
+    return `<div class="card"><div class="row"><h3>${k==="E"?"Entregas":"Mesa "+numMesa(Number(k))}</h3><b>${money(tot)}</b></div>`+
+    ps.map(p=>{const [lb,cl]=estadoPg(p);return `<div style="border-top:1px solid var(--bd);padding:8px 0">
+      <div class="row"><span class="mut">${hora(p.criado_em)} · ${esc(p.garcom)}${p.tipo==="entrega"?" · "+esc(p.cliente):""}</span><span class="tag ${cl}">${esc(lb)}</span></div>
+      ${agrupar(p.itens_pedido).map(i=>`<div class="it"><span>${i.quantidade}x ${esc(nomeI(i))}</span><span>${money(i.quantidade*i.preco_unitario)}</span></div>`).join("")}
+      ${p.tipo==="entrega"&&Number(p.taxa_entrega)?`<div class="it mut"><span>Taxa de entrega</span><span>${money(p.taxa_entrega)}</span></div>`:""}
+      <div class="it"><b>Total</b><b>${money(val(p))}</b></div></div>`}).join("")+`</div>`;
+  }).join("")||'<p class="mut">Nenhum pedido neste dia.</p>';
+}
+let edId=null,edItens=[];
+async function abrirEd(id){
+  edId=id;const p=pedidos.find(x=>x.id===id);if(!p)return;
+  $("edt").textContent=p.tipo==="entrega"?"Editar entrega · "+p.cliente:"Editar pedido · Mesa "+numMesa(p.mesa_id);
+  $("eds").innerHTML=produtos.map(x=>`<option value="${x.id}">${esc(x.nome)} · ${money(x.preco)}</option>`).join("");
+  $("ed").hidden=false;await desenharEd();
+}
+async function desenharEd(){
+  const {data,error}=await sb.from("itens_pedido").select("*,produtos(nome)").eq("pedido_id",edId).order("id");
+  if(error){alert("Erro: "+error.message);return;}
+  edItens=data;
+  $("edl").innerHTML=data.map(i=>`<div class="card" style="margin-bottom:8px"><div class="row"><div><b>${esc(nomeI(i))}</b><div class="mut">${money(i.preco_unitario)}${i.observacao?" · → "+esc(i.observacao):""}</div></div>
+    <span class="q"><button type="button" class="s" data-e="m${i.id}">−</button><b>${i.quantidade}</b><button type="button" data-e="p${i.id}">+</button></span></div>
+    <div class="btns"><button type="button" class="s" data-e="o${i.id}">Observação</button><button type="button" class="d" data-e="x${i.id}">Remover</button></div></div>`).join("")||'<p class="mut">Pedido sem itens.</p>';
+}
 const nm=p=>p.nome.replace(/^Pizza /,"");
-const precoM=(a,b)=>Math.max(Number(a.preco),Number(b.preco));
+const precoM=(a,b)=>(Number(a.preco)+Number(b.preco))/2;
 function abrirMM(alvo){
   const o=produtos.filter(p=>p.categoria==="Pizzas").map(p=>`<option value="${p.id}">${esc(nm(p))} · ${money(p.preco)}</option>`).join("");
   if(!o){alert("Cadastre pizzas na categoria Pizzas.");return;}
   mmAlvo=alvo;$("mma").innerHTML=o;$("mmb").innerHTML=o;$("mmb").selectedIndex=Math.min(1,$("mmb").options.length-1);
   $("mmq").value=1;$("mmo").value="";$("mm").hidden=false;atualizaMM();
 }
-function atualizaMM(){const a=produtos.find(p=>p.id==$("mma").value),b=produtos.find(p=>p.id==$("mmb").value);if(a&&b)$("mmp").textContent="Preço: "+money(precoM(a,b))+" (vale o maior)";}
+function atualizaMM(){const a=produtos.find(p=>p.id==$("mma").value),b=produtos.find(p=>p.id==$("mmb").value);if(a&&b)$("mmp").textContent="Preço: "+money(precoM(a,b))+" (metade de cada sabor)";}
 function addMM(){
   const a=produtos.find(p=>p.id==$("mma").value),b=produtos.find(p=>p.id==$("mmb").value);
   if(!a||!b||a.id===b.id){alert("Escolha dois sabores diferentes.");return;}
@@ -389,7 +467,7 @@ function desenharMM(){
   desenharLM();atualizaTotal();
 }
 const itensMM=(arr,pid)=>arr.map(m=>{const mx=Number(m.a.preco)>=Number(m.b.preco)?m.a:m.b,mn=mx===m.a?m.b:m.a;
-  return{pedido_id:pid,produto_id:mx.id,produto2_id:mn.id,nome_meio:`Pizza Meio a Meio: ${nm(m.a)} + ${nm(m.b)}`,quantidade:m.q,observacao:m.obs||null,preco_unitario:mx.preco};});
+  return{pedido_id:pid,produto_id:mx.id,produto2_id:mn.id,nome_meio:`Pizza Meio a Meio: ${nm(m.a)} + ${nm(m.b)}`,quantidade:m.q,observacao:m.obs||null,preco_unitario:(Number(m.a.preco)+Number(m.b.preco))/2};});
 
 function abrirLM(){
   lancMesa=mesaSel;cartM={};obsM={};meiosM=[];$("lmm").innerHTML="";$("lms").value="";
@@ -445,6 +523,7 @@ async function acao(e){
   const a=b.dataset.a,id=Number(b.dataset.id);let r;
   if(a==="x"){mesaSel=null;$("det").innerHTML="";return;}
   if(a==="lanc"){abrirLM();return;}
+  if(a==="edit"){abrirEd(id);return;}
   if(a==="imp"){const p=pedidos.find(x=>x.id===id);await imprimirPedido(p);r=await sb.from("pedidos").update({status:"impresso",impresso_em:new Date().toISOString()}).eq("id",id).eq("status","novo");}
   if(a==="ent")r=await sb.from("pedidos").update({status:"entregue"}).eq("id",id);
   if(a==="saiu")r=await sb.from("pedidos").update({status:"saiu"}).eq("id",id);
@@ -478,6 +557,26 @@ $("det").addEventListener("input",e=>{
 });
 $("elan").onclick=lancar;
 $("lms").addEventListener("input",desenharLM);
+$("edx").onclick=()=>{$("ed").hidden=true;edId=null;};
+$("edl").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-e]");if(!b)return;
+  const k=b.dataset.e[0],id=Number(b.dataset.e.slice(1)),it=edItens.find(x=>x.id===id);let r;
+  if(k==="p")r=await sb.from("itens_pedido").update({quantidade:it.quantidade+1}).eq("id",id);
+  if(k==="m"){
+    if(it.quantidade>1)r=await sb.from("itens_pedido").update({quantidade:it.quantidade-1}).eq("id",id);
+    else{if(!confirm("Remover este item do pedido?"))return;r=await sb.from("itens_pedido").delete().eq("id",id);}
+  }
+  if(k==="x"){if(!confirm("Remover este item do pedido?"))return;r=await sb.from("itens_pedido").delete().eq("id",id);}
+  if(k==="o"){const v=prompt("Observação:",it.observacao||"");if(v===null)return;r=await sb.from("itens_pedido").update({observacao:v.trim()||null}).eq("id",id);}
+  if(r?.error){alert("Erro: "+r.error.message);return;}
+  await desenharEd();carregar();
+});
+$("edadd").onclick=async()=>{
+  const p=produtos.find(x=>x.id==$("eds").value),q=Math.max(1,parseInt($("edq").value)||1);
+  const r=await sb.from("itens_pedido").insert({pedido_id:edId,produto_id:p.id,quantidade:q,preco_unitario:p.preco});
+  if(r.error){alert("Erro: "+r.error.message);return;}
+  $("edq").value=1;await desenharEd();carregar();
+};
 $("mma").onchange=atualizaMM;$("mmb").onchange=atualizaMM;
 $("mmc").onclick=()=>{$("mm").hidden=true;};$("mmok").onclick=addMM;
 document.addEventListener("click",e=>{
@@ -505,10 +604,31 @@ $("eprod").addEventListener("click",e=>{
 });
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
-  ["pedidos","mesas","entregas","cozinha","vendas"].forEach(t=>$("t-"+t).hidden=b.dataset.t!==t);
+  ["pedidos","mesas","entregas","cozinha","vendas","historico"].forEach(t=>$("t-"+t).hidden=b.dataset.t!==t);
   if(b.dataset.t==="vendas")carregarVendas();
+  if(b.dataset.t==="historico")carregarHist();
 });
+$("hd").value=new Date().toLocaleDateString("sv-SE");
+$("hd").onchange=carregarHist;
+setInterval(()=>{if(!$("app").hidden&&!$("t-historico").hidden)carregarHist();},60000);
+let bt=null;
+async function buscaCliente(){
+  const tel=$("et").value.replace(/\D/g,"");if(tel.length<10){$("cli").textContent="";return;}
+  const {data}=await sb.from("pedidos").select("cliente,endereco").eq("tipo","entrega").eq("telefone",tel).order("criado_em",{ascending:false}).limit(1);
+  if(data&&data[0]){
+    if(!$("ec").value.trim())$("ec").value=data[0].cliente||"";
+    if(!$("ee").value.trim())$("ee").value=data[0].endereco||"";
+    $("cli").textContent="Cliente já atendido: nome e endereço preenchidos.";
+  }else $("cli").textContent="";
+}
+$("et").addEventListener("input",()=>{clearTimeout(bt);bt=setTimeout(buscaCliente,500);});
+
+function aplicaPapel(){$("print").style.setProperty("--pw",$("papel").value);$("print").style.setProperty("--pf",$("fonte").value);}
+try{const a=localStorage.getItem("papel"),f=localStorage.getItem("fonte");if(a)$("papel").value=a;if(f)$("fonte").value=f;}catch(e){}
+aplicaPapel();
+$("papel").onchange=$("fonte").onchange=()=>{try{localStorage.setItem("papel",$("papel").value);localStorage.setItem("fonte",$("fonte").value);}catch(e){}aplicaPapel();};
 sb.auth.getSession().then(({data})=>{if(data.session)iniciar();});
 </script>
+<div style="text-align:center;padding:16px;font-size:12px;opacity:.6">Versão 22</div>
 </body>
 </html>

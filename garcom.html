@@ -66,7 +66,7 @@ summary{cursor:pointer}
     <button class="s" id="bmeio" style="width:100%;margin-bottom:8px">Pizza meio a meio</button>
     <div class="card" id="meio" hidden>
       <b>Meio a meio</b>
-      <div class="mut" style="margin:4px 0 8px">Escolha dois sabores. Vale o preço da pizza mais cara.</div>
+      <div class="mut" style="margin:4px 0 8px">Escolha dois sabores. Cada sabor vale metade do preço da sua pizza.</div>
       <select id="ma"></select>
       <select id="mb"></select>
       <div class="mut" id="mpreco" style="margin-bottom:8px"></div>
@@ -131,7 +131,7 @@ function abrirMeio(){
 }
 function atualizaMeio(){
   const a=produtos.find(p=>p.id==$("ma").value),b=produtos.find(p=>p.id==$("mb").value);
-  if(a&&b)$("mpreco").textContent="Preço: "+money(Math.max(Number(a.preco),Number(b.preco)))+" (vale o maior)";
+  if(a&&b)$("mpreco").textContent="Preço: "+money(((Number(a.preco)+Number(b.preco))/2))+" (metade de cada sabor)";
 }
 function addMeio(){
   const a=produtos.find(p=>p.id==$("ma").value),b=produtos.find(p=>p.id==$("mb").value);
@@ -141,7 +141,7 @@ function addMeio(){
 }
 function desenharMeios(){
   $("lmeios").innerHTML=meios.map((m,i)=>`<div class="card"><div class="row"><div><b>${m.q}x Meio a meio</b>
-    <div class="mut">½ ${esc(nm(m.a))} + ½ ${esc(nm(m.b))} · ${money(Math.max(Number(m.a.preco),Number(m.b.preco)))}</div>
+    <div class="mut">½ ${esc(nm(m.a))} + ½ ${esc(nm(m.b))} · ${money(((Number(m.a.preco)+Number(m.b.preco))/2))}</div>
     ${m.obs?`<div class="mut">→ ${esc(m.obs)}</div>`:""}</div><button class="s" data-r="${i}">Remover</button></div></div>`).join("");
 }
 function desenharCats(){
@@ -182,7 +182,7 @@ function desenharMenu(){
 }
 function atualizarBarra(){
   const n=Object.values(cart).reduce((a,b)=>a+b,0)+meios.reduce((a,m)=>a+m.q,0);
-  const t=produtos.reduce((a,p)=>a+(cart[p.id]||0)*Number(p.preco),0)+meios.reduce((a,m)=>a+m.q*Math.max(Number(m.a.preco),Number(m.b.preco)),0);
+  const t=produtos.reduce((a,p)=>a+(cart[p.id]||0)*Number(p.preco),0)+meios.reduce((a,m)=>a+m.q*((Number(m.a.preco)+Number(m.b.preco))/2),0);
   $("enviar").textContent=n?`Enviar pedido (${n} itens · ${money(t)})`:"Enviar pedido";
 }
 
@@ -196,7 +196,7 @@ async function enviar(){
     return {pedido_id:ped.id,produto_id:p.id,quantidade:cart[k],observacao:(obs[k]||"").trim()||null,preco_unitario:p.preco};});
   meios.forEach(m=>{
     const maior=Number(m.a.preco)>=Number(m.b.preco)?m.a:m.b,menor=maior===m.a?m.b:m.a;
-    itens.push({pedido_id:ped.id,produto_id:maior.id,produto2_id:menor.id,nome_meio:`Pizza Meio a Meio: ${nm(m.a)} + ${nm(m.b)}`,quantidade:m.q,observacao:m.obs||null,preco_unitario:maior.preco});
+    itens.push({pedido_id:ped.id,produto_id:maior.id,produto2_id:menor.id,nome_meio:`Pizza Meio a Meio: ${nm(m.a)} + ${nm(m.b)}`,quantidade:m.q,observacao:m.obs||null,preco_unitario:(Number(m.a.preco)+Number(m.b.preco))/2});
   });
   const r=await sb.from("itens_pedido").insert(itens);
   $("enviar").disabled=false;
@@ -244,5 +244,6 @@ $("voltar").onclick=voltar;
 $("conta").onclick=pedirConta;
 sb.auth.getSession().then(({data})=>{if(data.session)iniciar(data.session.user);});
 </script>
+<div style="text-align:center;padding:16px;font-size:12px;opacity:.6">Versão 22</div>
 </body>
 </html>
